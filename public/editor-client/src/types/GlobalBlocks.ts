@@ -15,7 +15,7 @@ export interface GlobalBlock {
   compiled?: Output;
   title?: string;
   tags?: string;
-  dependencies?: Record<string, unknown>;
+  dependencies?: Array<unknown>;
 }
 
 export interface GlobalBlockConfig {
