@@ -14,6 +14,7 @@ import {
 import { t } from "@/utils/i18n";
 import { isNullish } from "@/utils/isNullish";
 import { encode } from "js-base64";
+import { toWpDependencies } from "./dependencies";
 
 //#region Saved Blocks
 
@@ -231,7 +232,7 @@ export const stringifyPage = (page: Page): APIPage => {
     ? JSON.stringify({ ..._compiled, html: encode(_compiled.html) })
     : undefined;
   const dependencies = page.dependencies
-    ? JSON.stringify(page.dependencies)
+    ? JSON.stringify(toWpDependencies(page.dependencies))
     : undefined;
 
   return {
@@ -276,7 +277,7 @@ export const stringifyGlobalBlock = (
       })
     : undefined;
   const dependencies = globalBlock.dependencies
-    ? JSON.stringify(globalBlock.dependencies)
+    ? JSON.stringify(toWpDependencies(globalBlock.dependencies))
     : undefined;
 
   return {
