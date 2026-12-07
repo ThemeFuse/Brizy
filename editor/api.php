@@ -109,6 +109,21 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
 
     }
 
+    /**
+     * The handlers operate on $this->post, which Brizy_Editor::currentPostId() resolves from several
+     * request params (brizy_post, post, page_id, post_ID, id). The parent only authorizes the `post`
+     * param, so the resolved post must be authorized as well, otherwise a user could pass `post`
+     * for a post they own (or omit it) and target another post through a different param.
+     */
+    protected function verifyUserCanEdit()
+    {
+        parent::verifyUserCanEdit();
+
+        if ($this->post && !Brizy_Editor_User::is_user_allowed($this->post->getWpPostId())) {
+            $this->error(403, 'You are not allowed to edit this post');
+        }
+    }
+
     protected function getRequestNonce()
     {
         return $this->param('hash');
@@ -483,6 +498,13 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
     {
         try {
             $this->verifyAuthorization(self::nonce);
+            if (!$this->post) {
+                $this->error(400, 'Invalid post');
+            }
+            // Must run before any setter below: compiled sections, needs-compile and template are persisted immediately.
+            if (!current_user_can('edit_post', $this->post->getWpPostId())) {
+                $this->error(403, 'Unauthorized post save.');
+            }
             $data = $this->sanitizeJson(stripslashes($this->param('data')));
             $atemplate = $this->param('template');
             $dependencies = json_decode(stripslashes($this->param('dependencies')));
@@ -522,9 +544,6 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
             }
 
             $this->post->getWpPost()->post_status = $status;
-            if (!current_user_can('edit_post', $this->post->getWpPostId())) {
-                $this->error(403, 'Unauthorized post save.');
-            }
             if ((int)$this->param('is_autosave') == 1) {
                 $this->post->save(1);
             } else {
@@ -976,6 +995,9 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
             if (!$attachment_id || get_post_status($attachment_id) === false) {
                 $this->error(400, 'Invalid attachment id');
             }
+            if ($apost && !Brizy_Editor_User::is_user_allowed($apost)) {
+                $this->error(403, 'You are not allowed to edit this post');
+            }
             $uid = $this->createMediaKey($apost, $attachment_id);
             $this->success(array('uid' => $uid));
 
@@ -1023,8 +1045,7 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
             if (get_post_type($templateId) != Brizy_Admin_Templates::CP_TEMPLATE) {
                 $this->error(400, 'Invalid template');
             }
-            $templatePostType = get_post_type_object(Brizy_Admin_Templates::CP_TEMPLATE);
-            if (!current_user_can($templatePostType->cap->edit_posts)) {
+            if (!current_user_can('edit_post', $templateId)) {
                 $this->error(403, 'Unauthorized template save.');
             }
             $allowedTypes = [
