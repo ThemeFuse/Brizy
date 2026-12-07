@@ -67,6 +67,7 @@ class Brizy_Admin_Migrations {
 			new Brizy_Admin_Migrations_UseEditorMigration,
 			new Brizy_Admin_Migrations_AttachmentUidMigration,
 			new Brizy_Admin_Migrations_ChangePostTypesNames,
+			new Brizy_Admin_Migrations_FormUploadsPrivateMigration,
 		);
 
 		usort( $migrations, function ( $a, $b ) {

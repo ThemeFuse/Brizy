@@ -8,9 +8,11 @@
             </label>:
             <?php if ( $type == 'FileUpload' ): ?>
                 <span id="<?php echo esc_attr($field->name); ?>">
-                    <a href="<?php echo esc_url( $field->value ); ?>" target="_blank">
-                        <?php echo esc_html( $field->value ); ?>
-                    </a>
+                    <?php foreach ( array_filter( array_map( 'trim', explode( ',', $field->value ) ) ) as $url ) : ?>
+                        <a href="<?php echo esc_url( $url ); ?>" target="_blank" rel="noopener noreferrer">
+                            <?php echo esc_html( $url ); ?>
+                        </a>
+                    <?php endforeach; ?>
                 </span>
             <?php else: ?>
                 <span id="<?php echo esc_attr($field->name); ?>" class="formData-<?php echo strtolower( esc_attr( $type ) ); ?>">

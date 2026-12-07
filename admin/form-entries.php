@@ -42,10 +42,43 @@ class Brizy_Admin_FormEntries {
 			), 10, 2 );
 		}
 
+		add_action( 'before_delete_post', array( $this, 'deleteUploadedFiles' ) );
+
 		$this->enableLog = get_option( self::OPTION_SUBMIT_LOG, true );
 
 		if ( $this->enableLog ) {
 			add_filter( 'brizy_form_submit_data', array( $this, 'form_submit_data' ), 10, 2 );
+		}
+	}
+
+	/**
+	 * The files uploaded with a lead are referenced only by that lead, remove them together with it.
+	 *
+	 * @param int $postId
+	 */
+	public function deleteUploadedFiles( $postId ) {
+		$post = get_post( $postId );
+
+		if ( ! $post || $post->post_type != self::CP_FORM_ENTRY ) {
+			return;
+		}
+
+		$data = json_decode( $post->post_content );
+
+		if ( empty( $data->formData ) ) {
+			return;
+		}
+
+		$storage = new Brizy_Editor_Forms_UploadStorage();
+
+		foreach ( $data->formData as $field ) {
+			if ( ! isset( $field->type, $field->value ) || $field->type != 'FileUpload' ) {
+				continue;
+			}
+
+			foreach ( explode( ',', html_entity_decode( $field->value, ENT_COMPAT, 'UTF-8' ) ) as $url ) {
+				$storage->delete( trim( $url ) );
+			}
 		}
 	}
 

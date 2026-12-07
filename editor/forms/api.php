@@ -258,6 +258,7 @@ class Brizy_Editor_Forms_Api
             }
 
             $form = apply_filters('brizy_form', $form);
+            // the submission is recorded as a lead even when it is rejected below
             $fields = apply_filters('brizy_form_submit_data', $fields, $form);
 
 			if(count($form->getIntegrations())==0) {
@@ -292,65 +293,91 @@ class Brizy_Editor_Forms_Api
         }
     }
 
+    /**
+     * Stores the files submitted with FileUpload fields and sets the file URLs as field values.
+     *
+     * The form definition is not stored on the server, the field types come from the request.
+     * The limits below bound what a visitor can upload with a single submission.
+     *
+     * @throws Exception
+     */
     public function handleFileTypeFields($fields, $form)
     {
+        $maxFields  = (int)apply_filters('brizy_form_upload_max_fields', 10, $form);
+        $maxFiles   = (int)apply_filters('brizy_form_upload_max_files_per_field', 1, $form);
+        $maxSize    = (int)apply_filters('brizy_form_upload_max_file_size', wp_max_upload_size(), $form);
+        $uploads    = array();
+        $fieldCount = 0;
+        // a submission to a form without integrations is rejected, do not keep its files
+        $accepted = count($form->getIntegrations()) > 0;
 
-        foreach ($fields as $field) {
-            if ($field->type == 'FileUpload') {
-                if ( ! isset( $_FILES[ $field->name ] ) || empty( $_FILES[ $field->name ]['name'] ) ) {
-                    $field->value = '';
+        // validate everything before storing anything
+        foreach ($fields as $i => $field) {
+            if (!isset($field->type) || $field->type != 'FileUpload') {
+                continue;
+            }
+
+            // the value of an upload field is set by the server only, never trust the submitted one
+            $field->value = '';
+
+            if (!$accepted || !isset($field->name) || !is_string($field->name)) {
+                continue;
+            }
+
+            // a file can be claimed by one field only
+            if (isset($uploads[$field->name]) || empty($_FILES[$field->name]['name'])) {
+                continue;
+            }
+
+            $files = array();
+
+            foreach ((array)$_FILES[$field->name]['name'] as $index => $value) {
+                $uFile = array();
+                foreach (array('name', 'type', 'tmp_name', 'error', 'size') as $key) {
+                    $uFile[$key] = ((array)$_FILES[$field->name][$key])[$index];
+                }
+
+                if ($uFile['error'] == UPLOAD_ERR_NO_FILE) {
                     continue;
                 }
 
-                $uFile = $_FILES[$field->name];
+                if ($uFile['size'] > $maxSize) {
+                    throw new Exception('The uploaded file exceeds the maximum allowed size.');
+                }
 
-                foreach ($_FILES[$field->name]['name'] as $index => $value) {
-                    $uFile = array(
-                        'name' => $_FILES[$field->name]['name'][$index],
-                        'type' => $_FILES[$field->name]['type'][$index],
-                        'tmp_name' => $_FILES[$field->name]['tmp_name'][$index],
-                        'error' => $_FILES[$field->name]['error'][$index],
-                        'size' => $_FILES[$field->name]['size'][$index]
-                    );
+                $files[] = $uFile;
+            }
 
-                    $uploadOverrides = array('test_form' => false);
+            if (!$files) {
+                continue;
+            }
 
-                    $file = wp_handle_upload($uFile, $uploadOverrides);
+            if (count($files) > $maxFiles || ++$fieldCount > $maxFields) {
+                throw new Exception('Too many files uploaded.');
+            }
 
-                    if (!$file || isset($file['error'])) {
-                        Brizy_Logger::instance()->error('Failed to handle upload', $fields);
-                        throw new Exception('Failed to handle upload');
-                    }
+            $uploads[$field->name] = array('field' => $field, 'files' => $files);
+        }
 
-                    // create attachment
-                    $wp_upload_dir = wp_upload_dir();
-                    $attachment = array(
-                        'guid' => $wp_upload_dir['url'] . '/' . basename($file['file']),
-                        'post_mime_type' => $file['type'],
-                        'post_title' => preg_replace('/\.[^.]+$/', '', basename($file['file'])),
-                        'post_content' => '',
-                        'post_status' => 'inherit'
-                    );
+        $storage = new Brizy_Editor_Forms_UploadStorage();
+        $stored  = array();
 
-                    $attach_id = wp_insert_attachment($attachment, $file['file']);
+        foreach ($uploads as $upload) {
+            $urls = array();
 
-                    if ($attach_id instanceof WP_Error) {
-                        Brizy_Logger::instance()->critical('Failed to handle upload', array($attach_id));
-                        throw new Exception('Failed to handle upload');
-                    }
-
-                    update_post_meta($attach_id, 'brizy-form-upload', 1);
-
-                    // Make sure that this file is included, as wp_generate_attachment_metadata() depends on it.
-                    require_once(ABSPATH . 'wp-admin/includes/image.php');
-
-                    // Generate the metadata for the attachment, and update the database record.
-                    $attach_data = wp_generate_attachment_metadata($attach_id, $file['file']);
-                    wp_update_attachment_metadata($attach_id, $attach_data);
-
-                    $field->value = $file['url'];
+            foreach ($upload['files'] as $uFile) {
+                try {
+                    $urls[]   = $storage->store($uFile);
+                    $stored[] = end($urls);
+                } catch (Exception $e) {
+                    // the submission is rejected, nothing will reference the files stored so far
+                    array_map(array($storage, 'delete'), $stored);
+                    throw $e;
                 }
             }
+
+            // the uploaded files are not listed anywhere, the field value is the only reference to them
+            $upload['field']->value = implode(', ', $urls);
         }
 
         return $fields;
