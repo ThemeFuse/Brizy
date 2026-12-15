@@ -45,7 +45,7 @@ class Brizy_Content_Placeholders_UniquePageUrl extends Brizy_Content_Placeholder
 		}
 
 		if(is_archive()) {
-			$url =  add_query_arg($wp->query_vars, home_url() );
+			$url = add_query_arg( urlencode_deep( $wp->query_vars ), home_url() );
 		}
 
 		if ( $object instanceof WP_User ) {
@@ -54,7 +54,8 @@ class Brizy_Content_Placeholders_UniquePageUrl extends Brizy_Content_Placeholder
 		}
 
 		if ( $object instanceof WP_Post ) {
-			$url = $object->guid;
+			// The guid is stored entity-encoded (&#038;). Decode it so the value is escaped exactly once below.
+			$url = html_entity_decode( $object->guid, ENT_QUOTES, 'UTF-8' );
 		}
 
 		if ( $object instanceof WP_Term ) {
@@ -63,7 +64,10 @@ class Brizy_Content_Placeholders_UniquePageUrl extends Brizy_Content_Placeholder
 
 		remove_filter( 'pre_term_link', $closure );
 
-		return $url;
+		// The url can be built from the incoming request. esc_url_raw() drops or encodes the characters
+		// that could close the attribute or start a shortcode/placeholder, and htmlspecialchars() encodes
+		// every ampersand so that no entity sent in the request survives as an entity in the output.
+		return htmlspecialchars( esc_url_raw( $url ), ENT_QUOTES, 'UTF-8' );
 	}
 
 
