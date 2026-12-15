@@ -15,6 +15,12 @@ class Brizy_Editor_Forms_Api
     const AJAX_DELETE_FORM = '_delete_form';
     const AJAX_SUBMIT_FORM = '_submit_form';
 
+    /**
+     * Nonce action of the form submit. It is printed in the page for the user that views it, so it must not be
+     * shared with any other endpoint.
+     */
+    const SUBMIT_NONCE = 'brizy-form-submit';
+
     const AJAX_GET_INTEGRATION = '_get_integration';
     const AJAX_CREATE_INTEGRATION = '_create_integration';
     const AJAX_UPDATE_INTEGRATION = '_update_integration';
@@ -196,7 +202,10 @@ class Brizy_Editor_Forms_Api
     public function submit_form()
     {
 	    if ( is_user_logged_in() ) {
-		    if ( empty( $_REQUEST['nonce'] ) || ! wp_verify_nonce( $_REQUEST['nonce'], Brizy_Editor_API::nonce ) ) {
+		    $nonce = isset( $_REQUEST['nonce'] ) ? $_REQUEST['nonce'] : '';
+
+		    // The editor api nonce is still accepted for the pages cached before the form submit got its own nonce.
+		    if ( ! is_string( $nonce ) || $nonce === '' || ( ! wp_verify_nonce( $nonce, self::SUBMIT_NONCE ) && ! wp_verify_nonce( $nonce, Brizy_Editor_API::nonce ) ) ) {
 			    $this->error( 401, 'Please refresh the page and try again.' );
 		    }
 	    }
