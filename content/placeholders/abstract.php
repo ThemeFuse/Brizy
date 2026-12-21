@@ -175,12 +175,36 @@ abstract class Brizy_Content_Placeholders_Abstract extends \BrizyPlaceholders\Ab
         return $this->varyAttributes = (array)$attributes;
     }
 
+    /**
+     * Whether the placeholder asks for a post the viewer is not allowed to read.
+     *
+     * getEntity() returns null for it, the same as when no entity is requested, and the placeholders fall back
+     * to the post of the context in that case. A denied entity must render nothing instead of the data of
+     * another post.
+     *
+     * @param ContentPlaceholder $placeholder
+     *
+     * @return bool
+     */
+    public function isEntityDenied(ContentPlaceholder $placeholder)
+    {
+        $entityType = $placeholder->getAttribute('entityType');
+        $entityId = (int)$placeholder->getAttribute('entityId');
+
+        if (!$entityType || $entityId <= 0 || !$this->is_post_type($entityType)) {
+            return false;
+        }
+
+        return ($post = get_post($entityId)) && !Brizy_Editor_User::can_read_post($post);
+    }
+
     public function getEntity(ContentPlaceholder $placeholder)
     {
         if (($entityType = $placeholder->getAttribute('entityType')) && ($entityId = $placeholder->getAttribute('entityId'))) {
 
             if ($this->is_post_type($entityType)) {
-                return get_post((int)$entityId);
+                // The entity id is written by the author of the content, it does not mean the viewer can read it.
+                return Brizy_Editor_User::can_read_post((int)$entityId) ? get_post((int)$entityId) : null;
             }
 
             if ($entityType == "WP_User") {

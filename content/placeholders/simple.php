@@ -40,6 +40,10 @@ class Brizy_Content_Placeholders_Simple extends Brizy_Content_Placeholders_Abstr
      */
     public function getValue(ContextInterface $context, ContentPlaceholder $placeholder)
     {
+        if ($this->isEntityDenied($placeholder)) {
+            return '';
+        }
+
         $method = $this->value;
 
         if (is_object($method) && ($method instanceof Closure)) {

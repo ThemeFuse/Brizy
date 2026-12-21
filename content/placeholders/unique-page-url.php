@@ -31,6 +31,10 @@ class Brizy_Content_Placeholders_UniquePageUrl extends Brizy_Content_Placeholder
 
 		global $wp;
 
+		if ( $this->isEntityDenied( $contentPlaceholder ) ) {
+			return '';
+		}
+
 		$url = home_url( add_query_arg(array(), $wp->request) );
 
 		$closure = function () {

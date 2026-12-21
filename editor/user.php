@@ -109,6 +109,69 @@ class Brizy_Editor_User {
 		return current_user_can( 'manage_options' ) || is_super_admin();
 	}
 
+	/**
+	 * Whether the current user (or visitor) is allowed to see the content of a post.
+	 *
+	 * It must be checked wherever the id of the post comes from the request or from the content the user
+	 * writes (placeholder attributes): being allowed to use the editor does not give access to any post.
+	 *
+	 * @param int|WP_Post $post
+	 *
+	 * @return bool
+	 */
+	public static function can_read_post( $post ) {
+
+		// get_post() falls back to the global post when the value is empty.
+		$post = empty( $post ) ? null : get_post( $post );
+
+		if ( ! $post instanceof WP_Post ) {
+			return false;
+		}
+
+		if ( self::is_administrator() ) {
+			return true;
+		}
+
+		if ( ! is_post_type_viewable( $post->post_type ) ) {
+			// The published layout entities of the plugin are rendered for visitors anyway.
+			if ( $post->post_status === 'publish' && in_array( $post->post_type, [
+				Brizy_Admin_Templates::CP_TEMPLATE,
+				Brizy_Admin_Popups_Main::CP_POPUP,
+				Brizy_Admin_Blocks_Main::CP_GLOBAL,
+			], true ) ) {
+				return true;
+			}
+
+			// The `read_post` capability is granted for any published post, even when the post type is not
+			// public (i.e. WooCommerce coupons), so it can not be used for the types that have no public view.
+			return current_user_can( 'edit_post', $post->ID );
+		}
+
+		$status = get_post_status_object( get_post_status( $post ) );
+
+		if ( $status && $status->public ) {
+			return true;
+		}
+
+		return current_user_can( 'read_post', $post->ID );
+	}
+
+	/**
+	 * Whether the current user is allowed to list the posts of a post type.
+	 *
+	 * @param string $postType
+	 *
+	 * @return bool
+	 */
+	public static function can_list_post_type( $postType ) {
+
+		if ( ! is_string( $postType ) || ! ( $type = get_post_type_object( $postType ) ) ) {
+			return false;
+		}
+
+		return is_post_type_viewable( $type ) || current_user_can( $type->cap->edit_posts );
+	}
+
 	public static function is_user_allowed($post_id = null) {
 
 		if ( ! is_user_logged_in() ) {

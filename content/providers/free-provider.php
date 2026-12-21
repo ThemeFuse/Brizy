@@ -3,6 +3,59 @@
 use BrizyPlaceholders\ContentPlaceholder;
 
 class Brizy_Content_Providers_FreeProvider extends Brizy_Content_Providers_AbstractProvider {
+
+    /**
+     * The post columns the editor_post_field placeholder is allowed to output.
+     */
+    const POST_FIELDS = [
+        'ID',
+        'post_author',
+        'post_date',
+        'post_date_gmt',
+        'post_status',
+        'comment_status',
+        'ping_status',
+        'post_name',
+        'to_ping',
+        'pinged',
+        'post_modified',
+        'post_modified_gmt',
+        'post_parent',
+        'guid',
+        'menu_order',
+        'post_type',
+        'post_mime_type',
+        'comment_count',
+    ];
+
+    /**
+     * The query arguments the author of the content is allowed to set in the editor_posts placeholder.
+     */
+    const POSTS_QUERY_ARGS = [
+        'numberposts',
+        'posts_per_page',
+        'offset',
+        'paged',
+        'category',
+        'cat',
+        'category_name',
+        'tag',
+        'tag_id',
+        'author',
+        'author_name',
+        'include',
+        'exclude',
+        'post__in',
+        'post__not_in',
+        'post_parent',
+        'orderby',
+        'order',
+        'post_type',
+        's',
+        // Only the key: it is needed to order by a meta value. The meta values can not be queried.
+        'meta_key',
+    ];
+
     public function __construct() {
         $this->registerPlaceholderName( 'group', function () {
             return new Brizy_Content_Placeholders_GroupPlaceholder();
@@ -315,10 +368,10 @@ class Brizy_Content_Providers_FreeProvider extends Brizy_Content_Providers_Abstr
                 return get_the_excerpt( $post );
             case 'post_content':
                 return get_the_content( $post );
-            case 'post_password':
-                return '';
             default:
-                return $post->{$property};
+                // WP_Post::__get() reads the post meta for any unknown property, so only the known columns
+                // are returned. post_password and post_content_filtered are left out on purpose.
+                return in_array( $property, self::POST_FIELDS, true ) ? $post->{$property} : '';
         }
     }
 
@@ -385,9 +438,22 @@ class Brizy_Content_Providers_FreeProvider extends Brizy_Content_Providers_Abstr
     private function getPosts( $atts ) {
         // here are default posts arguments: https://codex.wordpress.org/Template_Tags/get_posts
         // maybe here we need to change some attributes, unset or add something before make query
-        $posts = get_posts( $atts );
+        // The attributes are written by the author of the content, so they must not reach the query as they are:
+        // post_status, meta_query, suppress_filters or a non public post type would expose what the author can not read.
+        $args = array_intersect_key( (array) $atts, array_flip( self::POSTS_QUERY_ARGS ) );
 
-        return $posts;
+        $postTypes = isset( $args['post_type'] ) ? $args['post_type'] : 'post';
+        $postTypes = array_filter( array_map( 'trim', is_array( $postTypes ) ? $postTypes : explode( ',', (string) $postTypes ) ), 'is_post_type_viewable' );
+
+        if ( empty( $postTypes ) ) {
+            return [];
+        }
+
+        $args['post_type']   = array_values( $postTypes );
+        // The attachments have no status of their own.
+        $args['post_status'] = in_array( 'attachment', $postTypes, true ) ? [ 'publish', 'inherit' ] : 'publish';
+
+        return get_posts( $args );
     }
 
     private function displayPosts( $posts, $extra_atts ) {
@@ -428,6 +494,9 @@ class Brizy_Content_Providers_FreeProvider extends Brizy_Content_Providers_Abstr
     }
 
     private function getPostExcerpt( $post ) {
+        if ( post_password_required( $post ) ) {
+            return '';
+        }
         if ( ! empty( $post->post_excerpt ) ) {
             // if !empty excerpt
             return $post->post_excerpt;

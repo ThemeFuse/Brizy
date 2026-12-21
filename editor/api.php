@@ -592,6 +592,10 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
             if (!$placeholders) {
                 throw new Exception('Placeholder string not provided.', 400);
             }
+            if (!is_array($placeholders)) {
+                throw new Exception('Invalid placeholders.', 400);
+            }
+            $this->verifyUserCanReadPost($postId);
             global $post, $wp_query;
             $post = $this->getPostSample($postId);
             if ($post instanceof WP_Post) {
@@ -622,6 +626,12 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
         try {
             $this->verifyAuthorization(self::nonce);
             $posts = $this->param('p');
+            if (!is_array($posts)) {
+                throw new Exception('Invalid placeholders.', 400);
+            }
+            foreach ($posts as $postId => $placeholders) {
+                $this->verifyUserCanReadPost($postId);
+            }
             $contents = [];
             foreach ($posts as $postId => $placeholders) {
                 $post = $this->getPostSample($postId);
@@ -639,6 +649,19 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
         } catch (Exception $exception) {
             Brizy_Logger::instance()->exception($exception);
             $this->error($exception->getCode(), $exception->getMessage());
+        }
+    }
+
+    /**
+     * The placeholders are rendered in the context of the requested post, so the user must be allowed to read it.
+     *
+     * @param $postId
+     */
+    private function verifyUserCanReadPost($postId)
+    {
+        // Without a post the placeholders are rendered with no post context.
+        if (!empty($postId) && !Brizy_Editor_User::can_read_post((int)$postId)) {
+            $this->error(403, 'You are not allowed to read this post');
         }
     }
 
@@ -812,7 +835,19 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
             }));
         }
 
-        $posts = Brizy_Editor_Post::getPostList($searchTerm, $postType, $excludePostType, 0, 100000);
+        foreach ((array)$postType as $type) {
+            if (!Brizy_Editor_User::can_list_post_type($type)) {
+                $this->error(403, 'You are not allowed to list this post type');
+            }
+        }
+
+        // The list contains drafts, pending and private posts as well.
+        $posts = array_values(array_filter(
+            Brizy_Editor_Post::getPostList($searchTerm, $postType, $excludePostType, 0, 100000),
+            function ($post) {
+                return Brizy_Editor_User::can_read_post($post->ID);
+            }
+        ));
 
         $this->success(array('filter_term' => $searchTerm, 'posts' => $posts));
     }
@@ -916,7 +951,12 @@ class Brizy_Editor_API extends Brizy_Admin_AbstractApi
                 $args['post_type'] = array_diff($args['post_type'], $excludeTypes);
 
             }
-        }// include posts by id
+        }
+        $args['post_type'] = array_values(array_filter((array)$args['post_type'], [Brizy_Editor_User::class, 'can_list_post_type']));
+        if (empty($args['post_type'])) {
+            $this->success([]);
+        }
+        // include posts by id
         if ($this->param('include')) {
             $args['post__in'] = $this->param('include');
         } elseif ($this->param('search') /*&& strlen($this->param('search')) >= 3*/) {
