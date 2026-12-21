@@ -265,11 +265,19 @@ class Brizy_Content_Providers_FreeProvider extends Brizy_Content_Providers_Abstr
                         $show = true;
                     }
                 }
-                if ( ! $action || ! $show ) {
+                // The nonce is created for the user that views the page, not for the author of the content, so the
+                // author must not choose the action. The editor api action is kept as a key for the compiled pages,
+                // but it only gives a nonce for the form submit.
+                $actions = [
+                    Brizy_Editor_API::nonce => Brizy_Editor_Forms_Api::SUBMIT_NONCE,
+                    'brizy-login'           => 'brizy-login',
+                ];
+
+                if ( ! $show || ! is_string( $action ) || ! isset( $actions[ $action ] ) ) {
                     return '';
                 }
 
-                return wp_create_nonce( $action );
+                return wp_create_nonce( $actions[ $action ] );
             } );
         } );
         $this->registerPlaceholderName( 'random_id', function ( $name ) {
